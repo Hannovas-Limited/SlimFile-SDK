@@ -14,7 +14,7 @@ export class AuthenticationError extends SlimFileError {
     message = [
       'No API key found.',
       'Set SLIMFILE_API_KEY in your environment or pass it via new SlimFileClient({ apiKey: "..." }).',
-      'Get your free API key at https://api.slim-file.com',
+      "No key yet? Get a free one: await SlimFileClient.getFreeKey('you@example.com')",
     ].join('\n'),
   ) {
     super(message, 401)
@@ -23,7 +23,7 @@ export class AuthenticationError extends SlimFileError {
 }
 
 export class RateLimitError extends SlimFileError {
-  constructor(message = 'Rate limit exceeded. Upgrade your plan at https://api.slim-file.com') {
+  constructor(message = 'Too many requests. Please slow down and try again shortly.') {
     super(message, 429)
     this.name = 'RateLimitError'
   }

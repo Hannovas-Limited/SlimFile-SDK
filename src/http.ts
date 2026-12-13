@@ -16,19 +16,22 @@ interface ErrorBody {
   error?: string
 }
 
+export interface UploadResponse {
+  data: Buffer
+  headers: Headers
+}
+
 export class HttpClient {
   private readonly config: HttpClientConfig
   apiKey?: string
-  token?: string
 
   constructor(config: HttpClientConfig) {
-    this.config = config
+    this.config = { ...config, baseUrl: config.baseUrl.replace(/\/+$/, '') }
   }
 
   private buildHeaders(extra?: Record<string, string>): Record<string, string> {
     const headers: Record<string, string> = {}
     if (this.apiKey) headers['x-api-key'] = this.apiKey
-    if (this.token) headers['Authorization'] = `Bearer ${this.token}`
     return { ...headers, ...extra }
   }
 
@@ -37,7 +40,7 @@ export class HttpClient {
       .json()
       .catch((): ErrorBody => ({ message: response.statusText }))) as ErrorBody
 
-    const message = body.message ?? body.error ?? response.statusText
+    const message = body.error ?? body.message ?? response.statusText
 
     switch (response.status) {
       case 401:
@@ -51,70 +54,37 @@ export class HttpClient {
     }
   }
 
-  async get<T>(path: string): Promise<T> {
+  private async request(path: string, init: RequestInit): Promise<Response> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.config.timeout)
-
     try {
-      const response = await fetch(`${this.config.baseUrl}${path}`, {
-        method: 'GET',
-        headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
-        signal: controller.signal,
-      })
-
+      const response = await fetch(`${this.config.baseUrl}${path}`, { ...init, signal: controller.signal })
       if (!response.ok) await this.handleErrorResponse(response)
-      return response.json() as Promise<T>
+      return response
     } catch (error) {
       if (error instanceof SlimFileError) throw error
       throw new NetworkError(`Request failed: ${(error as Error).message}`)
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  async get<T>(path: string): Promise<T> {
+    const response = await this.request(path, { method: 'GET', headers: this.buildHeaders() })
+    return (await response.json()) as T
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.config.timeout)
-
-    try {
-      const response = await fetch(`${this.config.baseUrl}${path}`, {
-        method: 'POST',
-        headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      })
-
-      if (!response.ok) await this.handleErrorResponse(response)
-      return response.json() as Promise<T>
-    } catch (error) {
-      if (error instanceof SlimFileError) throw error
-      throw new NetworkError(`Request failed: ${(error as Error).message}`)
-    } finally {
-      clearTimeout(timer)
-    }
+    const response = await this.request(path, {
+      method: 'POST',
+      headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    })
+    return (await response.json()) as T
   }
 
-  async upload(path: string, formData: FormData): Promise<Buffer> {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.config.timeout)
-
-    try {
-      const response = await fetch(`${this.config.baseUrl}${path}`, {
-        method: 'POST',
-        headers: this.buildHeaders(),
-        body: formData,
-        signal: controller.signal,
-      })
-
-      if (!response.ok) await this.handleErrorResponse(response)
-
-      const arrayBuffer = await response.arrayBuffer()
-      return Buffer.from(arrayBuffer)
-    } catch (error) {
-      if (error instanceof SlimFileError) throw error
-      throw new NetworkError(`Upload failed: ${(error as Error).message}`)
-    } finally {
-      clearTimeout(timer)
-    }
+  async upload(path: string, formData: FormData): Promise<UploadResponse> {
+    const response = await this.request(path, { method: 'POST', headers: this.buildHeaders(), body: formData })
+    return { data: Buffer.from(await response.arrayBuffer()), headers: response.headers }
   }
 }

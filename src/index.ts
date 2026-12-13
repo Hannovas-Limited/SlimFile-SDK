@@ -1,4 +1,4 @@
-export { SlimFileClient } from './client.js'
+export { SlimFileClient, DEFAULT_BASE_URL } from './client.js'
 
 export type {
   SlimFileClientOptions,
@@ -6,9 +6,9 @@ export type {
   CompressResult,
   BatchCompressOptions,
   BatchCompressResult,
-  AuthResult,
-  ApiKey,
-  Stats,
+  FreeKey,
+  FreeKeyOptions,
+  KeyStatus,
 } from './types.js'
 
 export {

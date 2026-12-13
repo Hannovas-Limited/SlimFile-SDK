@@ -2,15 +2,15 @@
 
 export interface SlimFileClientOptions {
   /**
-   * Your SlimFile API key.
+   * Your SlimFile API key (sf_b2b_…).
    * Falls back to process.env.SLIMFILE_API_KEY if not provided.
-   * Get one at https://api.slim-file.com
+   * No key yet? `await SlimFileClient.getFreeKey('you@example.com')`
    */
   apiKey?: string
 
   /**
    * Override the API base URL.
-   * @default "https://api.slim-file.com"
+   * @default "https://service.slim-file.com"
    */
   baseUrl?: string
 
@@ -25,8 +25,14 @@ export interface SlimFileClientOptions {
 
 export interface CompressOptions {
   /**
-   * Compression quality from 1 (maximum compression) to 100 (best quality).
-   * @default 80
+   * Fast mode: quicker, slightly larger files. PDFs always use one fast pass.
+   * @default false
+   */
+  fast?: boolean
+
+  /**
+   * @deprecated Ignored since 2.0: SlimFile picks the quality itself so files
+   * stay visually the same. Kept so 1.x code still compiles.
    */
   quality?: number
 
@@ -65,13 +71,12 @@ export interface CompressResult {
 export interface BatchCompressOptions extends Omit<CompressOptions, 'output' | 'fileName'> {
   /**
    * Directory to write compressed files to.
-   * File names are preserved with format conversion applied (e.g. .png → .jpg).
    */
   outputDir?: string
 
   /**
    * Maximum number of files to compress in parallel.
-   * @default 5
+   * @default 3
    */
   concurrency?: number
 }
@@ -89,36 +94,34 @@ export interface BatchCompressResult {
   avgCompressionRatio: number
   /** Number of files that failed to compress */
   failedCount: number
+  /** The files that failed and why */
+  failures: { input: string; error: string }[]
 }
 
-// ─── Authentication ───────────────────────────────────────────────────────────
+// ─── Keys ─────────────────────────────────────────────────────────────────────
 
-export interface AuthResult {
-  /** JWT for use with authenticated endpoints */
-  token: string
-  user: {
-    id: string
-    name: string
-    email: string
-  }
+export interface FreeKeyOptions {
+  /** Your name (optional) */
+  name?: string
+  /** @default "https://service.slim-file.com" */
+  baseUrl?: string
+  /** @internal Where the key was asked for. The CLI sends "cli". */
+  via?: 'sdk' | 'cli'
 }
 
-export interface ApiKey {
-  /** The generated API key — store this securely in your environment variables */
+export interface FreeKey {
+  /** Your API key. Store it in SLIMFILE_API_KEY; it is shown only once. */
   apiKey: string
-  /** Internal key ID */
-  id: string
+  plan: 'free-dev'
+  /** Free keys still available to other developers */
+  remaining: number
 }
 
-// ─── Stats ────────────────────────────────────────────────────────────────────
-
-export interface Stats {
-  apiKeys: number
-  requestsToday: number
-  filesThisMonth: number
-  totalFiles: number
-  totalSpaceSaved: number
-  avgCompression: number
-  singleCompress: number
-  batchCompress: number
+export interface KeyStatus {
+  /** 'free-dev' for free developer keys, 'business' for business keys */
+  plan: 'free-dev' | 'business'
+  /** Requests made with this key so far (compressions and status checks) */
+  usageCount: number
+  name: string
+  email: string
 }

@@ -8,7 +8,13 @@ import type {
   BatchCompressResult,
 } from './types.js'
 import { ValidationError } from './errors.js'
-import { getMimeType, resolveOutputFileName, validateExtension } from './utils.js'
+import { getMimeType, validateExtension } from './utils.js'
+
+/** filename="photo.jpg" from a Content-Disposition header */
+function fileNameFrom(disposition: string | null, fallback: string): string {
+  const match = disposition?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
+  return match ? path.basename(decodeURIComponent(match[1])) : fallback
+}
 
 export class CompressionService {
   constructor(private readonly http: HttpClient) {}
@@ -32,35 +38,30 @@ export class CompressionService {
       fileBuffer = input
     }
 
-    const originalSize = fileBuffer.byteLength
-    const mimeType = getMimeType(fileName)
-
     const form = new FormData()
-    form.append('file', new File([fileBuffer], fileName, { type: mimeType }))
-    if (options.quality !== undefined) {
-      form.append('quality', String(options.quality))
-    }
+    form.append('file', new File([fileBuffer], fileName, { type: getMimeType(fileName) }))
+    if (options.fast) form.append('fast', 'true')
 
-    const compressedBuffer = await this.http.upload('/api/compress', form)
-    const compressedSize = compressedBuffer.byteLength
+    const { data, headers } = await this.http.upload('/api/b2b/compress', form)
+
+    const originalSize = fileBuffer.byteLength
+    const compressedSize = data.byteLength
     const spaceSaved = originalSize - compressedSize
     const compressionRatio =
       originalSize > 0 ? Number(((spaceSaved / originalSize) * 100).toFixed(1)) : 0
-
-    const outputFileName = resolveOutputFileName(fileName)
-    const outputMimeType = getMimeType(outputFileName)
+    const outputFileName = fileNameFrom(headers.get('content-disposition'), fileName)
 
     let outputPath: string | undefined
     if (options.output) {
       outputPath = path.resolve(options.output)
       await fs.mkdir(path.dirname(outputPath), { recursive: true })
-      await fs.writeFile(outputPath, compressedBuffer)
+      await fs.writeFile(outputPath, data)
     }
 
     return {
-      data: compressedBuffer,
+      data,
       fileName: outputFileName,
-      mimeType: outputMimeType,
+      mimeType: headers.get('content-type')?.split(';')[0] ?? getMimeType(outputFileName),
       originalSize,
       compressedSize,
       spaceSaved,
@@ -73,47 +74,46 @@ export class CompressionService {
     inputs: string[],
     options: BatchCompressOptions = {},
   ): Promise<BatchCompressResult> {
-    const concurrency = options.concurrency ?? 5
+    const concurrency = Math.max(1, options.concurrency ?? 3)
     const results: CompressResult[] = []
-    let failedCount = 0
+    const failures: { input: string; error: string }[] = []
 
     for (let i = 0; i < inputs.length; i += concurrency) {
       const chunk = inputs.slice(i, i + concurrency)
       const settled = await Promise.allSettled(
-        chunk.map((input) => {
-          const outputPath = options.outputDir
-            ? path.join(options.outputDir, resolveOutputFileName(path.basename(input)))
-            : undefined
-          return this.compress(input, { quality: options.quality, output: outputPath })
+        chunk.map(async (input) => {
+          const result = await this.compress(input, { fast: options.fast })
+          if (options.outputDir) {
+            const outputPath = path.resolve(options.outputDir, result.fileName)
+            await fs.mkdir(path.dirname(outputPath), { recursive: true })
+            await fs.writeFile(outputPath, result.data)
+            result.outputPath = outputPath
+          }
+          return result
         }),
       )
 
-      for (const result of settled) {
-        if (result.status === 'fulfilled') {
-          results.push(result.value)
-        } else {
-          failedCount++
-        }
-      }
+      settled.forEach((r, j) => {
+        if (r.status === 'fulfilled') results.push(r.value)
+        else failures.push({ input: chunk[j], error: (r.reason as Error)?.message ?? String(r.reason) })
+      })
     }
 
     const totalOriginalSize = results.reduce((sum, r) => sum + r.originalSize, 0)
     const totalCompressedSize = results.reduce((sum, r) => sum + r.compressedSize, 0)
-    const totalSpaceSaved = totalOriginalSize - totalCompressedSize
     const avgCompressionRatio =
       results.length > 0
-        ? Number(
-            (results.reduce((sum, r) => sum + r.compressionRatio, 0) / results.length).toFixed(1),
-          )
+        ? Number((results.reduce((sum, r) => sum + r.compressionRatio, 0) / results.length).toFixed(1))
         : 0
 
     return {
       files: results,
       totalOriginalSize,
       totalCompressedSize,
-      totalSpaceSaved,
+      totalSpaceSaved: totalOriginalSize - totalCompressedSize,
       avgCompressionRatio,
-      failedCount,
+      failedCount: failures.length,
+      failures,
     }
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "@slimfile/sdk",
-  "version": "1.0.3",
-  "description": "Official JavaScript/TypeScript SDK for the SlimFile API — compress images, PDFs, and Office documents programmatically with up to 95% file size reduction.",
+  "version": "2.0.0",
+  "description": "Official JavaScript/TypeScript SDK for the SlimFile API \u2014 compress images, PDFs, and Office documents programmatically with up to 95% file size reduction.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -59,9 +59,9 @@
   "bugs": {
     "url": "https://github.com/SlimFile-Limited-Company/SlimFile-SDK/issues"
   },
-  "homepage": "https://api.slim-file.com",
+  "homepage": "https://www.slim-file.com",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

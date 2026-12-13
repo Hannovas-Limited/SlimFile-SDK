@@ -2,8 +2,8 @@
  * Basic example — compress a single file.
  *
  * Setup:
- *   1. Get your API key at https://api.slim-file.com
- *   2. Add to your .env file:  SLIMFILE_API_KEY=sf_...
+ *   1. Get a free key: npx tsx examples/free-key.ts you@example.com
+ *   2. Add it to your .env file:  SLIMFILE_API_KEY=sf_b2b_...
  *   3. Run: npx tsx examples/basic.ts
  */
 
@@ -13,7 +13,6 @@ import { SlimFileClient } from '../src/index.js'
 const client = new SlimFileClient({ apiKey: process.env.SLIMFILE_API_KEY })
 
 const result = await client.compress('./photo.jpg', {
-  quality: 80,
   output: './photo_compressed.jpg',
 })
 

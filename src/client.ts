@@ -1,7 +1,5 @@
 import { HttpClient } from './http.js'
-import { AuthService } from './auth.js'
 import { CompressionService } from './compression.js'
-import { StatsService } from './stats.js'
 import { AuthenticationError } from './errors.js'
 import type {
   SlimFileClientOptions,
@@ -9,12 +7,12 @@ import type {
   CompressResult,
   BatchCompressOptions,
   BatchCompressResult,
-  AuthResult,
-  ApiKey,
-  Stats,
+  FreeKey,
+  FreeKeyOptions,
+  KeyStatus,
 } from './types.js'
 
-const DEFAULT_BASE_URL = 'https://slimfile-api.onrender.com'
+export const DEFAULT_BASE_URL = 'https://service.slim-file.com'
 const DEFAULT_TIMEOUT = 120_000
 
 /**
@@ -24,33 +22,41 @@ const DEFAULT_TIMEOUT = 120_000
  * ```ts
  * import { SlimFileClient } from '@slimfile/sdk'
  *
- * // API key is read from process.env.SLIMFILE_API_KEY automatically
- * const client = new SlimFileClient()
+ * // No key yet? Get a free one (shown once, keep it in SLIMFILE_API_KEY):
+ * // const { apiKey } = await SlimFileClient.getFreeKey('you@example.com')
  *
- * const result = await client.compress('./photo.jpg', { quality: 80 })
+ * const client = new SlimFileClient() // reads process.env.SLIMFILE_API_KEY
+ * const result = await client.compress('./photo.jpg', { output: './photo.min.jpg' })
  * console.log(`Saved ${result.compressionRatio}%`)
  * ```
  */
 export class SlimFileClient {
   private readonly http: HttpClient
-  private readonly authService: AuthService
   private readonly compressionService: CompressionService
-  private readonly statsService: StatsService
 
   constructor(options: SlimFileClientOptions = {}) {
     const apiKey = options.apiKey ?? process.env['SLIMFILE_API_KEY']
-    const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
-    const timeout = options.timeout ?? DEFAULT_TIMEOUT
-
-    this.http = new HttpClient({ baseUrl, timeout })
+    this.http = new HttpClient({
+      baseUrl: options.baseUrl ?? DEFAULT_BASE_URL,
+      timeout: options.timeout ?? DEFAULT_TIMEOUT,
+    })
     if (apiKey) this.http.apiKey = apiKey
-
-    this.authService = new AuthService(this.http)
     this.compressionService = new CompressionService(this.http)
-    this.statsService = new StatsService(this.http)
   }
 
-  // ─── Compression ──────────────────────────────────────────────────────────
+  /**
+   * Get a free developer API key. One per email; the key is shown only once,
+   * so save it (for example in SLIMFILE_API_KEY).
+   */
+  static async getFreeKey(email: string, options: FreeKeyOptions = {}): Promise<FreeKey> {
+    const http = new HttpClient({ baseUrl: options.baseUrl ?? DEFAULT_BASE_URL, timeout: 30_000 })
+    const result = await http.post<FreeKey & { success: boolean }>('/api/b2b/free-key', {
+      email,
+      name: options.name,
+      via: options.via ?? 'sdk',
+    })
+    return { apiKey: result.apiKey, plan: result.plan, remaining: result.remaining }
+  }
 
   /**
    * Compress a single file.
@@ -64,7 +70,7 @@ export class SlimFileClient {
   }
 
   /**
-   * Compress multiple files in parallel.
+   * Compress multiple files, a few at a time.
    *
    * @param inputs - Array of file paths
    * @param options - Batch compression options
@@ -74,58 +80,23 @@ export class SlimFileClient {
     return this.compressionService.compressBatch(inputs, options)
   }
 
-  // ─── Stats ────────────────────────────────────────────────────────────────
-
-  /**
-   * Retrieve usage statistics for your account.
-   * Requires being logged in — call `login()` or `signup()` first.
-   */
-  getStats(): Promise<Stats> {
-    this.assertToken()
-    return this.statsService.getStats()
+  /** Check the key works and see how many requests it has made. */
+  async status(): Promise<KeyStatus> {
+    this.assertApiKey()
+    const s = await this.http.get<{
+      plan?: 'free-dev' | 'business'
+      usageCount?: number
+      customer: { name: string; email: string }
+    }>('/api/b2b/status')
+    return {
+      plan: s.plan ?? 'business',
+      usageCount: s.usageCount ?? 0,
+      name: s.customer?.name ?? '',
+      email: s.customer?.email ?? '',
+    }
   }
-
-  // ─── Auth ─────────────────────────────────────────────────────────────────
-
-  /**
-   * Log in to an existing SlimFile account.
-   * Required before calling createApiKey() if you do not already have a key.
-   */
-  login(email: string, password: string): Promise<AuthResult> {
-    return this.authService.login(email, password)
-  }
-
-  /**
-   * Create a new SlimFile account.
-   * Automatically stores the session token for subsequent calls.
-   */
-  signup(name: string, email: string, password: string): Promise<AuthResult> {
-    return this.authService.signup(name, email, password)
-  }
-
-  /**
-   * Generate a new API key for the authenticated account.
-   * The client is automatically configured with the new key after creation.
-   *
-   * @param label - A descriptive label for the key (e.g. "my-app")
-   */
-  async createApiKey(label?: string): Promise<ApiKey> {
-    const result = await this.authService.createApiKey(label)
-    this.http.apiKey = result.apiKey
-    return result
-  }
-
-  // ─── Internal ─────────────────────────────────────────────────────────────
 
   private assertApiKey(): void {
-    if (!this.http.apiKey) {
-      throw new AuthenticationError()
-    }
-  }
-
-  private assertToken(): void {
-    if (!this.http.token) {
-      throw new AuthenticationError('Not logged in. Call login() or signup() before getStats().')
-    }
+    if (!this.http.apiKey) throw new AuthenticationError()
   }
 }

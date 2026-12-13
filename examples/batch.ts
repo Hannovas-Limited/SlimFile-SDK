@@ -2,8 +2,8 @@
  * Batch example — compress multiple files in parallel.
  *
  * Setup:
- *   1. Get your API key at https://api.slim-file.com
- *   2. Add to your .env file:  SLIMFILE_API_KEY=sf_...
+ *   1. Get a free key: npx tsx examples/free-key.ts you@example.com
+ *   2. Add it to your .env file:  SLIMFILE_API_KEY=sf_b2b_...
  *   3. Run: npx tsx examples/batch.ts
  */
 
@@ -16,7 +16,6 @@ const result = await client.compressBatch(
   ['./images/hero.jpg', './images/banner.png', './docs/report.pdf'],
   {
     outputDir: './compressed',
-    quality: 75,
     concurrency: 3,
   },
 )
